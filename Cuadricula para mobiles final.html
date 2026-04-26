@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cuadrícula Pro - Enfoque Lienzo</title>
+    <!-- 
+        Creado por: Isaac Mengual 
+        Instagram: Impacto_art 
+        You tube: Lienzo fantasma 
+    -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f0f0f;
+            color: #e5e5e5;
+            font-family: system-ui, -apple-system, sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            margin: 0;
+            touch-action: none;
+        }
+
+        #app-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        #main-viewer {
+            flex: 1;
+            position: relative;
+            overflow: hidden; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle, #252525 0%, #0f0f0f 100%);
+            touch-action: none;
+            cursor: grab;
+        }
+
+        #main-viewer:active { cursor: grabbing; }
+
+        #viewport-transform {
+            transform-origin: center center;
+            will-change: transform;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #canvas-master-wrapper {
+            position: relative;
+            transform-origin: top left;
+        }
+
+        #canvas-container {
+            position: relative;
+            background: white;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+            overflow: hidden;
+        }
+
+        .ruler {
+            background: #1a1a1a;
+            font-size: 9px;
+            color: #aaa;
+            position: absolute;
+            z-index: 50;
+        }
+        .ruler-h { height: 20px; top: -20px; left: 0; width: 100%; border-bottom: 1px solid #444; }
+        .ruler-v { width: 20px; left: -20px; top: 0; height: 100%; border-right: 1px solid #444; }
+        
+        #image-wrapper {
+            position: absolute;
+            transform-origin: center center;
+            display: inline-block;
+            z-index: 5;
+            touch-action: none;
+            outline: 2px solid rgba(59, 130, 246, 0.4);
+        }
+
+        #uploaded-image {
+            display: block;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        /* Tiradores */
+        .handle {
+            position: absolute;
+            background: #3b82f6;
+            border: 2px solid white;
+            z-index: 100;
+            border-radius: 50%;
+            touch-action: none;
+        }
+        .resize-handle { width: 16px; height: 16px; }
+        .rotate-handle {
+            width: 24px;
+            height: 24px;
+            top: -40px;
+            left: calc(50% - 12px);
+            cursor: alias;
+            background: #10b981;
+        }
+        .rotate-handle::after {
+            content: '';
+            position: absolute;
+            top: 24px;
+            left: 10px;
+            width: 2px;
+            height: 16px;
+            background: #10b981;
+        }
+
+        .handle-tl { top: -8px; left: -8px; cursor: nw-resize; }
+        .handle-tr { top: -8px; right: -8px; cursor: ne-resize; }
+        .handle-bl { bottom: -8px; left: -8px; cursor: sw-resize; }
+        .handle-br { bottom: -8px; right: -8px; cursor: se-resize; }
+
+        #grid-overlay {
+            position: absolute;
+            top: 0; left: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #controls-panel {
+            width: 280px;
+            background: #151515;
+            border-right: 1px solid #333;
+            z-index: 200;
+            transition: transform 0.3s ease;
+            position: absolute;
+            height: 100%;
+            left: 0;
+            top: 0;
+        }
+
+        .panel-collapsed { transform: translateX(-100%); }
+
+        #toggle-panel-btn {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            font-size: 11px;
+            font-weight: bold;
+            padding: 12px 20px;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            z-index: 210;
+        }
+
+        .tick { border-color: #555; position: absolute; }
+        .tick-label { position: absolute; font-size: 8px; }
+        input[type="range"] { accent-color: #3b82f6; width: 100%; height: 24px; }
+        .value-badge { background: #2563eb; color: white; padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+
+        .control-group { margin-bottom: 20px; background: rgba(255,255,255,0.03); padding: 12px; border-radius: 8px; }
+
+        #zoom-indicator {
+            position: absolute;
+            bottom: 80px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            color: #3b82f6;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <header class="p-3 bg-black flex justify-between items-center border-b border-[#222] z-[120]">
+        <div class="flex flex-col">
+            <h1 class="text-base font-bold text-blue-500 leading-none">Cuadrícula Pro</h1>
+            <span id="canvas-info" class="text-[9px] text-gray-500 uppercase tracking-widest mt-1">20x30 cm</span>
+        </div>
+        <button id="download-btn" class="bg-blue-600 text-white text-[11px] font-bold py-2 px-4 rounded-full shadow-lg">
+            EXPORTAR PNG
+        </button>
+    </header>
+
+    <div id="app-container">
+        <section id="controls-panel" class="panel-collapsed">
+            <div class="p-5 h-full overflow-y-auto">
+                <!-- Información de Autoría -->
+                <div class="mb-6 p-3 bg-blue-900/10 border border-blue-500/20 rounded-lg">
+                    <p class="text-[11px] font-bold text-blue-400 mb-1">Creado por: Isaac Mengual</p>
+                    <p class="text-[10px] text-gray-400">Instagram: @Impacto_art</p>
+                    <p class="text-[10px] text-gray-400">YouTube: Lienzo fantasma</p>
+                </div>
+
+                <div class="control-group">
+                    <p class="text-[10px] font-bold text-blue-400 uppercase mb-3">Lienzo (cm)</p>
+                    <div class="grid grid-cols-2 gap-2 mb-3">
+                        <div>
+                            <label class="text-[9px] text-gray-500 block mb-1">ANCHO</label>
+                            <input type="number" id="canvas-w" value="20" class="w-full bg-black border border-white/10 rounded p-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="text-[9px] text-gray-500 block mb-1">ALTO</label>
+                            <input type="number" id="canvas-h" value="30" class="w-full bg-black border border-white/10 rounded p-2 text-sm">
+                        </div>
+                    </div>
+                    <label class="text-[9px] text-gray-500 block mb-1 uppercase font-bold">Imagen</label>
+                    <input type="file" id="image-input" accept="image/*" class="text-[10px] text-gray-400 w-full mb-2">
+                </div>
+
+                <div class="control-group">
+                    <p class="text-[10px] font-bold text-blue-400 uppercase mb-3">Ajustes</p>
+                    <div class="mb-4">
+                        <div class="flex justify-between mb-1"><label class="text-[9px]">Opacidad</label><span id="opacity-value" class="value-badge">100%</span></div>
+                        <input type="range" id="image-opacity" min="0" max="100" value="100">
+                    </div>
+                    <div class="mb-4">
+                        <div class="flex justify-between mb-1"><label class="text-[9px]">Rotación</label><span id="rotation-value" class="value-badge">0°</span></div>
+                        <input type="range" id="image-rotation" min="0" max="360" value="0">
+                    </div>
+                    <button id="remove-img" class="w-full text-[9px] font-bold text-red-400 bg-red-900/10 py-2 rounded border border-red-900/20 mb-2">Eliminar Imagen</button>
+                    <button id="reset-view" class="w-full text-[9px] font-bold text-gray-400 bg-white/5 py-2 rounded border border-white/10">Resetear Vista</button>
+                </div>
+
+                <div class="control-group">
+                    <p class="text-[10px] font-bold text-blue-400 uppercase mb-3">Cuadrícula</p>
+                    <div class="flex gap-2 items-end mb-3">
+                        <div class="flex-1">
+                            <label class="text-[9px] text-gray-500 block mb-1">CELDA (CM)</label>
+                            <input type="number" id="grid-size" value="2" step="0.1" class="w-full bg-black border border-white/10 rounded p-2 text-sm">
+                        </div>
+                        <input type="color" id="grid-color" value="#ff3333" class="w-10 h-10 bg-transparent border-none">
+                    </div>
+                    <label class="flex items-center gap-2">
+                        <input type="checkbox" id="show-labels" checked>
+                        <span class="text-[10px] text-gray-400 uppercase font-bold">Etiquetas</span>
+                    </label>
+                </div>
+
+                <div class="text-[10px] text-gray-600 text-center mt-10">
+                    Impacto Art / Lienzo Fantasma
+                </div>
+            </div>
+        </section>
+
+        <main id="main-viewer">
+            <div id="viewport-transform">
+                <div id="canvas-master-wrapper">
+                    <div id="ruler-h" class="ruler ruler-h"></div>
+                    <div id="ruler-v" class="ruler ruler-v"></div>
+                    <div id="canvas-container">
+                        <div id="image-wrapper" style="display: none;">
+                            <img id="uploaded-image" src="" alt="" draggable="false">
+                            <div class="handle rotate-handle" data-handle="rotate"></div>
+                            <div class="handle resize-handle handle-tl" data-handle="tl"></div>
+                            <div class="handle resize-handle handle-tr" data-handle="tr"></div>
+                            <div class="handle resize-handle handle-bl" data-handle="bl"></div>
+                            <div class="handle resize-handle handle-br" data-handle="br"></div>
+                        </div>
+                        <canvas id="grid-overlay"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div id="zoom-indicator">100%</div>
+            <button id="toggle-panel-btn">Ajustes</button>
+        </main>
+    </div>
+
+    <canvas id="export-canvas" style="display:none;"></canvas>
+
+    <script>
+        const CM_TO_PX = 37.8;
+        const mainViewer = document.getElementById('main-viewer');
+        const viewport = document.getElementById('viewport-transform');
+        const canvasContainer = document.getElementById('canvas-container');
+        const overlay = document.getElementById('grid-overlay');
+        const imgWrapper = document.getElementById('image-wrapper');
+        const img = document.getElementById('uploaded-image');
+        const ctx = overlay.getContext('2d');
+        const controlsPanel = document.getElementById('controls-panel');
+        const toggleBtn = document.getElementById('toggle-panel-btn');
+        const zoomIndicator = document.getElementById('zoom-indicator');
+        
+        const inputs = {
+            w: document.getElementById('canvas-w'),
+            h: document.getElementById('canvas-h'),
+            grid: document.getElementById('grid-size'),
+            file: document.getElementById('image-input'),
+            opacity: document.getElementById('image-opacity'),
+            rotation: document.getElementById('image-rotation'),
+            color: document.getElementById('grid-color'),
+            labels: document.getElementById('show-labels')
+        };
+
+        // Estado navegación
+        let viewScale = 1, viewPosX = 0, viewPosY = 0;
+        let lastPinchDist = 0;
+
+        // Estado Imagen
+        let imgState = { x: 20, y: 20, w: 200, h: 200, rotation: 0 };
+        let activeAction = null; // 'drag', 'resize', 'rotate', 'pan'
+        let startX, startY, startW, startH, startLeft, startTop, startAngle;
+
+        toggleBtn.onclick = () => {
+            const isCollapsed = controlsPanel.classList.toggle('panel-collapsed');
+            toggleBtn.innerText = isCollapsed ? 'Ajustes' : 'Cerrar';
+        };
+
+        function updateViewport() {
+            viewport.style.transform = `translate(${viewPosX}px, ${viewPosY}px) scale(${viewScale})`;
+            zoomIndicator.innerText = `${Math.round(viewScale * 100)}%`;
+        }
+
+        // GESTOS TÁCTILES Y MOUSE
+        mainViewer.addEventListener('touchstart', handleUniversalStart, {passive: false});
+        window.addEventListener('touchmove', handleUniversalMove, {passive: false});
+        window.addEventListener('touchend', handleUniversalEnd);
+
+        mainViewer.addEventListener('mousedown', handleUniversalStart);
+        window.addEventListener('mousemove', handleUniversalMove);
+        window.addEventListener('mouseup', handleUniversalEnd);
+
+        function handleUniversalStart(e) {
+            const isTouch = e.touches && e.touches.length > 0;
+            
+            // Multitouch (Zoom)
+            if (isTouch && e.touches.length === 2) {
+                activeAction = 'zoom';
+                lastPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                return;
+            }
+
+            const p = isTouch ? e.touches[0] : e;
+            const target = e.target;
+
+            if (target.classList.contains('handle')) {
+                activeAction = target.dataset.handle;
+                const rect = imgWrapper.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                startAngle = Math.atan2(p.clientY - centerY, p.clientX - centerX) * 180 / Math.PI - imgState.rotation;
+            } else if (target === img || target === imgWrapper) {
+                activeAction = 'drag';
+            } else if (target === mainViewer || e.button === 1 || e.altKey) {
+                activeAction = 'pan';
+            }
+
+            if (activeAction) {
+                startX = p.clientX;
+                startY = p.clientY;
+                startLeft = imgState.x;
+                startTop = imgState.y;
+                startW = imgState.w;
+                startH = imgState.h;
+                if (!isTouch) e.preventDefault();
+            }
+        }
+
+        function handleUniversalMove(e) {
+            if (!activeAction) return;
+            const isTouch = e.touches && e.touches.length > 0;
+
+            if (activeAction === 'zoom' && isTouch && e.touches.length === 2) {
+                const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+                const factor = dist / lastPinchDist;
+                viewScale = Math.min(Math.max(viewScale * factor, 0.2), 5);
+                lastPinchDist = dist;
+                updateViewport();
+                e.preventDefault();
+                return;
+            }
+
+            const p = isTouch ? e.touches[0] : e;
+            const dx = (p.clientX - startX) / viewScale;
+            const dy = (p.clientY - startY) / viewScale;
+
+            if (activeAction === 'pan') {
+                viewPosX += (p.clientX - startX);
+                viewPosY += (p.clientY - startY);
+                startX = p.clientX; startY = p.clientY;
+                updateViewport();
+            } else if (activeAction === 'drag') {
+                imgState.x = startLeft + dx;
+                imgState.y = startTop + dy;
+            } else if (activeAction === 'rotate') {
+                const rect = imgWrapper.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                const currentAngle = Math.atan2(p.clientY - centerY, p.clientX - centerX) * 180 / Math.PI;
+                let newRot = (currentAngle - startAngle) % 360;
+                if (newRot < 0) newRot += 360;
+                imgState.rotation = Math.round(newRot);
+                inputs.rotation.value = imgState.rotation;
+            } else if (['tl', 'tr', 'bl', 'br'].includes(activeAction)) {
+                const ratio = startW / startH;
+                if (activeAction.includes('r')) imgState.w = Math.max(40, startW + dx);
+                if (activeAction.includes('l')) {
+                    const nw = Math.max(40, startW - dx);
+                    imgState.x = startLeft + (startW - nw);
+                    imgState.w = nw;
+                }
+                if (activeAction.includes('b')) imgState.h = Math.max(40, startH + dy);
+                if (activeAction.includes('t')) {
+                    const nh = Math.max(40, startH - dy);
+                    imgState.y = startTop + (startH - nh);
+                    imgState.h = nh;
+                }
+                // Mantener proporción en esquinas
+                if (Math.abs(dx) > Math.abs(dy)) imgState.h = imgState.w / ratio; 
+                else imgState.w = imgState.h * ratio;
+            }
+
+            applyImageStyles();
+            e.preventDefault();
+        }
+
+        function handleUniversalEnd() { activeAction = null; }
+
+        function applyImageStyles() {
+            imgWrapper.style.left = `${imgState.x}px`;
+            imgWrapper.style.top = `${imgState.y}px`;
+            imgWrapper.style.width = `${imgState.w}px`;
+            imgWrapper.style.height = `${imgState.h}px`;
+            imgWrapper.style.transform = `rotate(${imgState.rotation}deg)`;
+            img.style.opacity = inputs.opacity.value / 100;
+            document.getElementById('rotation-value').innerText = `${imgState.rotation}°`;
+            document.getElementById('opacity-value').innerText = `${inputs.opacity.value}%`;
+        }
+
+        function drawGrid(step, context = ctx, width = overlay.width, height = overlay.height) {
+            if (context === ctx) context.clearRect(0, 0, width, height);
+            context.strokeStyle = inputs.color.value;
+            context.lineWidth = 0.5;
+            context.beginPath();
+            for(let x=0; x <= width; x += step) { context.moveTo(x, 0); context.lineTo(x, height); }
+            for(let y=0; y <= height; y += step) { context.moveTo(0, y); context.lineTo(width, y); }
+            context.stroke();
+
+            if(inputs.labels.checked) {
+                context.fillStyle = inputs.color.value;
+                context.font = "10px sans-serif";
+                for(let r=0; r < Math.ceil(height/step); r++) {
+                    const labelY = String.fromCharCode(65 + (r % 26)) + (r >= 26 ? Math.floor(r/26) : '');
+                    for(let c=0; c < Math.ceil(width/step); c++) {
+                        context.fillText(`${labelY}${c+1}`, (c * step) + 3, (r * step) + 11);
+                    }
+                }
+            }
+        }
+
+        function updateRulers(wPx, hPx) {
+            const rh = document.getElementById('ruler-h'), rv = document.getElementById('ruler-v');
+            rh.innerHTML = ''; rv.innerHTML = '';
+            for(let i=0; i <= (wPx/CM_TO_PX); i++) {
+                const t = document.createElement('div'); t.className = 'tick';
+                t.style.left = `${i * CM_TO_PX}px`; t.style.height = i % 5 === 0 ? '100%' : '30%';
+                t.style.borderLeft = '1px solid #444';
+                if(i % 5 === 0) { const l = document.createElement('span'); l.className = 'tick-label'; l.innerText = i; t.appendChild(l); }
+                rh.appendChild(t);
+            }
+            for(let i=0; i <= (hPx/CM_TO_PX); i++) {
+                const t = document.createElement('div'); t.className = 'tick';
+                t.style.top = `${i * CM_TO_PX}px`; t.style.width = i % 5 === 0 ? '100%' : '30%';
+                t.style.borderTop = '1px solid #444';
+                if(i % 5 === 0) { const l = document.createElement('span'); l.className = 'tick-label'; l.innerText = i; t.appendChild(l); }
+                rv.appendChild(t);
+            }
+        }
+
+        function updateAll() {
+            const wCm = parseFloat(inputs.w.value) || 1, hCm = parseFloat(inputs.h.value) || 1;
+            const wPx = wCm * CM_TO_PX, hPx = hCm * CM_TO_PX;
+            const gridPx = (parseFloat(inputs.grid.value) || 1) * CM_TO_PX;
+
+            document.getElementById('canvas-info').innerText = `${wCm} x ${hCm} cm`;
+            canvasContainer.style.width = `${wPx}px`;
+            canvasContainer.style.height = `${hPx}px`;
+            overlay.width = wPx; overlay.height = hPx;
+
+            imgState.rotation = parseInt(inputs.rotation.value);
+            updateRulers(wPx, hPx);
+            applyImageStyles();
+            drawGrid(gridPx);
+        }
+
+        // Zoom con rueda
+        mainViewer.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.1 : 0.9;
+            viewScale = Math.min(Math.max(viewScale * factor, 0.1), 10);
+            updateViewport();
+        }, { passive: false });
+
+        inputs.file.onchange = (e) => {
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    img.src = ev.target.result;
+                    imgWrapper.style.display = 'block';
+                    img.onload = () => {
+                        const ratio = img.naturalWidth / img.naturalHeight;
+                        imgState.w = 250; imgState.h = 250 / ratio;
+                        imgState.x = 20; imgState.y = 20;
+                        updateAll();
+                    }
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        document.getElementById('remove-img').onclick = () => { img.src = ""; imgWrapper.style.display = 'none'; };
+        document.getElementById('reset-view').onclick = () => { viewScale = 0.8; viewPosX = 0; viewPosY = 0; updateViewport(); };
+
+        document.getElementById('download-btn').onclick = () => {
+            const ex = document.getElementById('export-canvas'), exCtx = ex.getContext('2d');
+            const w = parseFloat(inputs.w.value) * CM_TO_PX, h = parseFloat(inputs.h.value) * CM_TO_PX;
+            ex.width = w; ex.height = h;
+            exCtx.fillStyle = 'white'; exCtx.fillRect(0,0,w,h);
+            if(img.src && img.complete) {
+                exCtx.save();
+                exCtx.globalAlpha = inputs.opacity.value / 100;
+                exCtx.translate(imgState.x + imgState.w/2, imgState.y + imgState.h/2);
+                exCtx.rotate((imgState.rotation * Math.PI)/180);
+                exCtx.drawImage(img, -imgState.w/2, -imgState.h/2, imgState.w, imgState.h);
+                exCtx.restore();
+            }
+            drawGrid(parseFloat(inputs.grid.value) * CM_TO_PX, exCtx, w, h);
+            const link = document.createElement('a');
+            link.download = `cuadricula-${inputs.w.value}x${inputs.h.value}.png`;
+            link.href = ex.toDataURL(); link.click();
+        };
+
+        Object.values(inputs).forEach(el => { if(el.id !== 'image-input') el.oninput = updateAll; });
+        
+        window.onload = () => {
+            updateAll();
+            // Centrar inicialmente
+            viewScale = 0.7;
+            updateViewport();
+        };
+    </script>
+</body>
+</html>
